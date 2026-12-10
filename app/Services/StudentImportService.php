@@ -22,7 +22,9 @@ class StudentImportService
      */
     private const COLUMN_ALIASES = [
         'student_number' => ['student number', 'student no', 'student id', 'id number', 'id no'],
-        'name' => ['name', 'full name', 'student name'],
+        'lastname' => ['lastname', 'last name', 'surname', 'family name'],
+        'firstname' => ['firstname', 'first name', 'given name'],
+        'middlename' => ['middlename', 'middle name', 'middle initial', 'mi'],
         'email' => ['email', 'email address'],
         'phone' => ['phone', 'phone number', 'contact', 'contact number', 'mobile', 'mobile number'],
         'year_level' => ['year level', 'year'],
@@ -31,6 +33,14 @@ class StudentImportService
         'institute' => ['institute', 'institute code', 'institute name', 'college'],
         'program' => ['program', 'program code', 'program name', 'course'],
     ];
+
+    /**
+     * Columns that must be present in the file header (all aliases above
+     * except these).
+     *
+     * @var array<int, string>
+     */
+    private const OPTIONAL_COLUMNS = ['middlename'];
 
     public function __construct(
         private AcademicTermService $academicTermService
@@ -87,6 +97,8 @@ class StudentImportService
             foreach ($headerMap as $column => $index) {
                 $values[$column] = trim((string) ($row[$index] ?? ''));
             }
+
+            $values['middlename'] ??= '';
 
             if (collect($values)->every(fn (string $value) => $value === '')) {
                 continue;
@@ -168,11 +180,15 @@ class StudentImportService
 
             $email = strtolower($values['email']);
             $validator = Validator::make([
-                'name' => $values['name'],
+                'lastname' => $values['lastname'],
+                'firstname' => $values['firstname'],
+                'middlename' => $values['middlename'],
                 'email' => $email,
                 'phone' => $values['phone'],
             ], [
-                'name' => ['required', 'string', 'max:255'],
+                'lastname' => ['required', 'string', 'max:255'],
+                'firstname' => ['required', 'string', 'max:255'],
+                'middlename' => ['nullable', 'string', 'max:255'],
                 'email' => ['required', 'email', 'max:255'],
                 'phone' => ['nullable', 'string', 'max:20'],
             ]);
@@ -230,7 +246,10 @@ class StudentImportService
                     &$updated
                 ) {
                     $attributes = [
-                        'name' => $values['name'],
+                        'name' => $this->composeFullName($values['firstname'], $values['middlename'], $values['lastname']),
+                        'lastname' => $values['lastname'],
+                        'firstname' => $values['firstname'],
+                        'middlename' => $values['middlename'] !== '' ? $values['middlename'] : null,
                         'email' => $email,
                         'phone' => $values['phone'] !== '' ? $values['phone'] : null,
                         'year_level' => $yearLevel,
@@ -293,13 +312,13 @@ class StudentImportService
         $sheet->setTitle('Students');
 
         $headers = [
-            'student_number', 'name', 'email', 'phone',
+            'student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone',
             'year_level', 'sex', 'is_enrolled', 'institute', 'program',
         ];
 
         $sheet->fromArray($headers, null, 'A1');
 
-        $sheet->getStyle('A1:I1')->applyFromArray([
+        $sheet->getStyle('A1:K1')->applyFromArray([
             'font' => ['bold' => true],
             'fill' => [
                 'fillType' => Fill::FILL_SOLID,
@@ -307,7 +326,7 @@ class StudentImportService
             ],
         ]);
 
-        foreach (range('A', 'I') as $column) {
+        foreach (range('A', 'K') as $column) {
             $sheet->getColumnDimension($column)->setAutoSize(true);
         }
 
@@ -318,29 +337,26 @@ class StudentImportService
             [],
             ['1. Enter student data on the "Students" sheet only, starting at row 2.'],
             ['2. Do not rename or reorder the header columns.'],
-            ['3. Institute and program accept either the code or the full name.'],
-            ['4. Format the student_number column as Text if the values have leading zeros.'],
-            ['5. Existing accounts are matched by student number; passwords are never changed.'],
-            ['6. New accounts receive the temporary password "student" and must change it on first login.'],
-            ['7. Year level accepts 1-6 or 1st-6th. Sex accepts M/F or Male/Female.'],
-            ['8. Is enrolled accepts 1/0, Yes/No, or True/False.'],
+            ['3. Names are split into lastname, firstname, and middlename columns. Lastname and firstname are required; middlename is optional.'],
+            ['4. Institute and program accept either the code or the full name.'],
+            ['5. Format the student_number column as Text if the values have leading zeros.'],
+            ['6. Existing accounts are matched by student number; passwords are never changed.'],
+            ['7. New accounts receive the temporary password "student" and must change it on first login.'],
+            ['8. Year level accepts 1-6 or 1st-6th. Sex accepts M/F or Male/Female.'],
+            ['9. Is enrolled accepts 1/0, Yes/No, or True/False.'],
             [],
             ['Example row (do not include this row in the Students sheet)'],
             $headers,
-            ['2026-00001', 'Juan Dela Cruz', 'juan@example.com', '09171234567', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00001', 'Dela Cruz', 'Juan', 'Santos', 'juan@example.com', '09171234567', 1, 'M', 1, 'ICS', 'BSCS'],
         ], null, 'A1');
 
         $instructions->getStyle('A1')->getFont()->setBold(true)->setSize(14);
-        $instructions->getStyle('A12:I13')->getFont()->setBold(true);
+        $instructions->getStyle('A13:K14')->getFont()->setBold(true);
         $instructions->getColumnDimension('A')->setWidth(80);
-        $instructions->getColumnDimension('B')->setWidth(22);
-        $instructions->getColumnDimension('C')->setWidth(22);
-        $instructions->getColumnDimension('D')->setWidth(18);
-        $instructions->getColumnDimension('E')->setWidth(12);
-        $instructions->getColumnDimension('F')->setWidth(10);
-        $instructions->getColumnDimension('G')->setWidth(12);
-        $instructions->getColumnDimension('H')->setWidth(12);
-        $instructions->getColumnDimension('I')->setWidth(12);
+
+        foreach (range('B', 'K') as $column) {
+            $instructions->getColumnDimension($column)->setWidth(18);
+        }
 
         $spreadsheet->setActiveSheetIndex(0);
 
@@ -370,7 +386,10 @@ class StudentImportService
             }
         }
 
-        $missing = array_diff(array_keys(self::COLUMN_ALIASES), array_keys($headerMap));
+        $missing = array_diff(
+            array_diff(array_keys(self::COLUMN_ALIASES), self::OPTIONAL_COLUMNS),
+            array_keys($headerMap)
+        );
 
         if ($missing !== []) {
             throw ValidationException::withMessages([
@@ -445,6 +464,16 @@ class StudentImportService
         }
 
         return false;
+    }
+
+    private function composeFullName(string $firstname, string $middlename, string $lastname): string
+    {
+        $parts = array_filter(
+            [$firstname, $middlename, $lastname],
+            fn (string $part) => $part !== ''
+        );
+
+        return implode(' ', $parts);
     }
 
     private function normalize(string $value): string

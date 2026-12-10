@@ -1,6 +1,15 @@
 # SOMS — Laravel Admin Portal
 
-## Latest Session (November 18, 2026) — live progress overlay for student import
+## Latest Session (December 10, 2026) — student import splits name into lastname / firstname / middlename
+
+- **New user columns**: migration `2026_12_10_000001_add_name_parts_to_users_table` adds nullable `lastname`, `firstname`, `middlename` to `users` (after `name`); `User::$fillable` updated. Existing accounts keep their full `name` and have null parts until re-imported.
+- **Import format (breaking)**: the admin Student Import now requires **`lastname`** and **`firstname`** columns; **`middlename`** is optional (column may be omitted entirely or left blank). A legacy single `name` column is rejected with the normal missing-column error. Header aliases: `surname`/`family name`, `given name`, `middle name`/`middle initial`/`mi`.
+- **Full name stays in sync**: `StudentImportService::import()` composes `users.name` as `firstname middlename lastname` (middle skipped when blank), so PWA login/profile, admin lists, receipts, payments, notifications and exports are unchanged. `UserResource` now also exposes `lastname`/`firstname`/`middlename` (additive).
+- **Template**: `buildTemplate()` ships 11 headers (`student_number, lastname, firstname, middlename, email, phone, year_level, sex, is_enrolled, institute, program`), updated instructions and example row; `Import.vue` required-column chips + guidance updated.
+- **Tests**: `StudentImportTest` fixtures converted to split columns (+ assertions on parts/composed name), new tests for legacy `name`-only rejection and a missing `middlename` column. Full suite **328 passed (1547 assertions)**; `npm run build` clean.
+- **Deploy**: pending CI (`tests` → `deploy-production`); no PWA changes.
+
+## Previous Session (November 18, 2026) — live progress overlay for student import
 
 - **Streaming progress**: `StudentImportService::import(string $path, ?callable $onProgress = null)` now reports `(processed, totalRows)` after every non-empty row. The existing `store()` flow is unchanged when no callback is passed.
 - **New `POST /admin/students/import/stream`** (`StudentImportController@stream`, `admin.students.import.stream`, super admin only): same upload validation, responds `application/x-ndjson` with `X-Accel-Buffering: no` and flushed output buffers (skipped under tests). Emits `progress` lines (`processed`, `total`, `percent`), then one `result` line with the same payload as `flash.import_result`, or an `error` line for header/validation failures.
@@ -803,7 +812,7 @@ const officerModules = modules.filter(m =>
 
 ## 8. Testing
 - Framework: Pest
-- Test count: **326 tests, 1533 assertions** (Nov 18 — streaming import progress test added; suite green locally on PHP 8.2 and in CI on PHP 8.3)
+- Test count: **328 tests, 1547 assertions** (Dec 10 — student import name-split tests added; suite green locally on PHP 8.2 and in CI on PHP 8.3)
 - Test files: `Feature/Api/{Auth,LoginFlow,InstitutionAuth,Event,Attendance,Fee,Payment,Penalty,Notification,Organization,Report,Face,Device}Test`, `Feature/Admin/{AdminUsers,AdminHeads,AdminOfficers,AdminAdvisers,AdminInstitutes,DeviceBinding,Payments,Fees,Events}Test`, `Feature/Auth/{OfficerAuthentication,AdminAuthentication,RoleMiddleware,EmailVerification,PasswordConfirmation}Test`, `Feature/Settings/*`, `Unit/Services/{AccessScopeService,AttendanceService,QrCodeService,WorkspaceService,PermissionRegistry}Test`
 - **Caveat**: `phpunit.xml` runs SQLite `:memory:` while `.env` uses MySQL. The attendances migration (`2026_08_02_135628`) only drops the old columns on MySQL — on SQLite the old columns remain, so test writes using `event_id` pass locally but the column doesn't exist in production MySQL.
 

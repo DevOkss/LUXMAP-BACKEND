@@ -59,7 +59,19 @@ const progress = ref(0);
 const processedRows = ref(0);
 const totalRows = ref(0);
 
-const columns = ['student_number', 'name', 'email', 'phone', 'year_level', 'sex', 'is_enrolled', 'institute', 'program'];
+const columns = [
+    'student_number',
+    'lastname',
+    'firstname',
+    'middlename',
+    'email',
+    'phone',
+    'year_level',
+    'sex',
+    'is_enrolled',
+    'institute',
+    'program',
+];
 
 function onFileChange(event: Event) {
     const input = event.target as HTMLInputElement;
@@ -225,6 +237,10 @@ async function submit() {
                         </div>
 
                         <ul class="list-disc space-y-2 pl-5">
+                            <li>
+                                Names are imported as separate <strong>lastname</strong>, <strong>firstname</strong>, and
+                                <strong>middlename</strong> columns; lastname and firstname are required, middlename is optional.
+                            </li>
                             <li>Institute and program accept either the code or the full name.</li>
                             <li>Student numbers are matched exactly. Format the column as text if the values have leading zeros.</li>
                             <li>Existing accounts are matched by <strong>student number</strong>; their password is never changed.</li>

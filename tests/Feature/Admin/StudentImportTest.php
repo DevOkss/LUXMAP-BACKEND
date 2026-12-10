@@ -48,7 +48,7 @@ function studentImportFile(array $rows, ?array $headers = null): UploadedFile
     $sheet = $spreadsheet->getActiveSheet();
 
     $headers ??= [
-        'student_number', 'name', 'email', 'phone',
+        'student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone',
         'year_level', 'sex', 'is_enrolled', 'institute', 'program',
     ];
 
@@ -111,8 +111,8 @@ test('super admin can download the import template', function () {
     $students = $spreadsheet->getSheetByName('Students');
 
     expect($students)->not->toBeNull();
-    expect($students->rangeToArray('A1:I1')[0])->toBe([
-        'student_number', 'name', 'email', 'phone',
+    expect($students->rangeToArray('A1:K1')[0])->toBe([
+        'student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone',
         'year_level', 'sex', 'is_enrolled', 'institute', 'program',
     ]);
     expect($spreadsheet->getSheetByName('Instructions'))->not->toBeNull();
@@ -125,7 +125,7 @@ test('super admin imports a new student with a temporary password and enrollment
 
     $response = $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile([
-            ['2026-00001', 'Juan Dela Cruz', 'JUAN@EXAMPLE.COM', '09171234567', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00001', 'Dela Cruz', 'Juan', 'Santos', 'JUAN@EXAMPLE.COM', '09171234567', 1, 'M', 1, 'ICS', 'BSCS'],
         ]),
     ]);
 
@@ -140,7 +140,10 @@ test('super admin imports a new student with a temporary password and enrollment
 
     $user = User::where('student_number', '2026-00001')->firstOrFail();
 
-    expect($user->name)->toBe('Juan Dela Cruz');
+    expect($user->name)->toBe('Juan Santos Dela Cruz');
+    expect($user->lastname)->toBe('Dela Cruz');
+    expect($user->firstname)->toBe('Juan');
+    expect($user->middlename)->toBe('Santos');
     expect($user->email)->toBe('juan@example.com');
     expect($user->phone)->toBe('09171234567');
     expect($user->year_level)->toBe(1);
@@ -166,8 +169,8 @@ test('super admin can stream import progress and result events', function () {
 
     $response = $this->actingAs($admin)->post('/admin/students/import/stream', [
         'file' => studentImportFile([
-            ['2026-00003', 'Nina Reyes', 'nina@example.com', '', 1, 'F', 1, 'ICS', 'BSCS'],
-            ['2026-00004', 'Paolo Cruz', 'paolo@example.com', '', 2, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00003', 'Reyes', 'Nina', '', 'nina@example.com', '', 1, 'F', 1, 'ICS', 'BSCS'],
+            ['2026-00004', 'Cruz', 'Paolo', '', 'paolo@example.com', '', 2, 'M', 1, 'ICS', 'BSCS'],
         ]),
     ]);
 
@@ -194,7 +197,9 @@ test('import resolves institute and program by their full names', function () {
         'file' => studentImportFile([
             [
                 '2026-00002',
-                'Maria Santos',
+                'Santos',
+                'Maria',
+                '',
                 'maria@example.com',
                 '',
                 2,
@@ -265,13 +270,16 @@ test('import updates an existing student without changing the password or paymen
 
     $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile([
-            ['2026-00003', 'New Name', 'new@example.com', '09991234567', 2, 'M', 1, 'IAS', 'AB PolSci'],
+            ['2026-00003', 'Reyes', 'New', 'Santos', 'new@example.com', '09991234567', 2, 'M', 1, 'IAS', 'AB PolSci'],
         ]),
     ])->assertRedirect();
 
     $user->refresh();
 
-    expect($user->name)->toBe('New Name');
+    expect($user->name)->toBe('New Santos Reyes');
+    expect($user->lastname)->toBe('Reyes');
+    expect($user->firstname)->toBe('New');
+    expect($user->middlename)->toBe('Santos');
     expect($user->email)->toBe('new@example.com');
     expect($user->phone)->toBe('09991234567');
     expect($user->year_level)->toBe(2);
@@ -299,7 +307,7 @@ test('import restores a soft deleted student', function () {
 
     $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile([
-            ['2026-00004', 'Restored Student', 'restored@example.com', '', 1, 'F', 1, 'ICS', 'BSCS'],
+            ['2026-00004', 'Student', 'Restored', '', 'restored@example.com', '', 1, 'F', 1, 'ICS', 'BSCS'],
         ]),
     ])->assertRedirect();
 
@@ -314,11 +322,11 @@ test('import reports row errors without stopping valid rows', function () {
 
     $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile([
-            ['', 'Missing Number', 'missing@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
-            ['2026-00005', 'Unknown Institute', 'unknown@example.com', '', 1, 'M', 1, 'NOPE', 'BSCS'],
-            ['2026-00006', 'Invalid Email', 'not-an-email', '', 1, 'M', 1, 'ICS', 'BSCS'],
-            ['2026-00007', 'Valid Student', 'valid@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
-            ['2026-00007', 'Duplicate Student', 'duplicate@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['', 'Number', 'Missing', '', 'missing@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00005', 'Institute', 'Unknown', '', 'unknown@example.com', '', 1, 'M', 1, 'NOPE', 'BSCS'],
+            ['2026-00006', 'Email', 'Invalid', '', 'not-an-email', '', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00007', 'Student', 'Valid', '', 'valid@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00007', 'Student', 'Duplicate', '', 'duplicate@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
         ]),
     ])->assertRedirect();
 
@@ -346,7 +354,7 @@ test('import refuses to overwrite a staff account', function () {
 
     $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile([
-            ['2026-00008', 'Overwritten', 'overwritten@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00008', 'Member', 'Staff', '', 'overwritten@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
         ]),
     ])->assertRedirect();
 
@@ -361,8 +369,39 @@ test('import rejects a file with missing columns', function () {
 
     $this->actingAs($admin)->post('/admin/students/import', [
         'file' => studentImportFile(
-            [['2026-00009', 'No Email Column', '', 1, 'M', 1, 'ICS', 'BSCS']],
-            ['student_number', 'name', 'phone', 'year_level', 'sex', 'is_enrolled', 'institute', 'program']
+            [['2026-00009', 'Column', 'No Email', '', '', 1, 'M', 1, 'ICS', 'BSCS']],
+            ['student_number', 'lastname', 'firstname', 'middlename', 'phone', 'year_level', 'sex', 'is_enrolled', 'institute', 'program']
         ),
     ])->assertSessionHasErrors('file');
+});
+
+test('import rejects a file that only has a single name column', function () {
+    $admin = studentImportAdmin();
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile(
+            [['2026-00010', 'Juan Dela Cruz', 'juan@example.com', '', 1, 'M', 1, 'ICS', 'BSCS']],
+            ['student_number', 'name', 'email', 'phone', 'year_level', 'sex', 'is_enrolled', 'institute', 'program']
+        ),
+    ])->assertSessionHasErrors('file');
+
+    expect(User::where('student_number', '2026-00010')->exists())->toBeFalse();
+});
+
+test('import allows a file without a middlename column', function () {
+    $admin = studentImportAdmin();
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile(
+            [['2026-00011', 'Ramos', 'Jose', 'jose@example.com', '', 1, 'M', 1, 'ICS', 'BSCS']],
+            ['student_number', 'lastname', 'firstname', 'email', 'phone', 'year_level', 'sex', 'is_enrolled', 'institute', 'program']
+        ),
+    ])->assertRedirect();
+
+    $user = User::where('student_number', '2026-00011')->firstOrFail();
+
+    expect($user->name)->toBe('Jose Ramos');
+    expect($user->lastname)->toBe('Ramos');
+    expect($user->firstname)->toBe('Jose');
+    expect($user->middlename)->toBeNull();
 });
