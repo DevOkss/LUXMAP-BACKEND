@@ -9,6 +9,7 @@
 - **Student-officers are importable (fix)**: the staff-account guard now rejects only **super admins and heads**; students holding officer pivots (`ssc_officer`/`isc_officer`/`sro_officer`) are updated normally. `organization_user` role/position/assigned_at and all payment/password data are never touched, so the officer designation survives the import. New regression test.
 - **Tests**: `StudentImportTest` fixtures converted to split columns (+ assertions on parts/composed name), new tests for legacy `name`-only rejection, a missing `middlename` column, and student-officer updates. Full suite **329 passed (1560 assertions)**; `npm run build` clean.
 - **Deploy (Dec 10) — SHIPPED**: SOMS `f483f05` → `tests` + `linter` success → `deploy-production` success (33s). `2026_12_10_000001_add_name_parts_to_users_table` ran on production (`DONE`); live `Import-DWnSgQ9u.js` contains `lastname`/`firstname`/`middlename`. Verified `luxmap` login + import page, `labsync`, `hulagway` and the PWA all 200. No PWA changes.
+- **Follow-up deploy (Dec 10) — SHIPPED**: student-officer guard fix `f19f7d7` → `tests` success → `deploy-production` success (`Nothing to migrate`); all sites re-verified 200.
 
 ## Previous Session (November 18, 2026) — live progress overlay for student import
 
