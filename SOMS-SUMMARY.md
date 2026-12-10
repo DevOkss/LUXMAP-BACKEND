@@ -7,7 +7,7 @@
 - **Full name stays in sync**: `StudentImportService::import()` composes `users.name` as `firstname middlename lastname` (middle skipped when blank), so PWA login/profile, admin lists, receipts, payments, notifications and exports are unchanged. `UserResource` now also exposes `lastname`/`firstname`/`middlename` (additive).
 - **Template**: `buildTemplate()` ships 11 headers (`student_number, lastname, firstname, middlename, email, phone, year_level, sex, is_enrolled, institute, program`), updated instructions and example row; `Import.vue` required-column chips + guidance updated.
 - **Tests**: `StudentImportTest` fixtures converted to split columns (+ assertions on parts/composed name), new tests for legacy `name`-only rejection and a missing `middlename` column. Full suite **328 passed (1547 assertions)**; `npm run build` clean.
-- **Deploy**: pending CI (`tests` → `deploy-production`); no PWA changes.
+- **Deploy (Dec 10) — SHIPPED**: SOMS `f483f05` → `tests` + `linter` success → `deploy-production` success (33s). `2026_12_10_000001_add_name_parts_to_users_table` ran on production (`DONE`); live `Import-DWnSgQ9u.js` contains `lastname`/`firstname`/`middlename`. Verified `luxmap` login + import page, `labsync`, `hulagway` and the PWA all 200. No PWA changes.
 
 ## Previous Session (November 18, 2026) — live progress overlay for student import
 
