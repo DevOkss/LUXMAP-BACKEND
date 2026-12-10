@@ -6,7 +6,8 @@
 - **Import format (breaking)**: the admin Student Import now requires **`lastname`** and **`firstname`** columns; **`middlename`** is optional (column may be omitted entirely or left blank). A legacy single `name` column is rejected with the normal missing-column error. Header aliases: `surname`/`family name`, `given name`, `middle name`/`middle initial`/`mi`.
 - **Full name stays in sync**: `StudentImportService::import()` composes `users.name` as `firstname middlename lastname` (middle skipped when blank), so PWA login/profile, admin lists, receipts, payments, notifications and exports are unchanged. `UserResource` now also exposes `lastname`/`firstname`/`middlename` (additive).
 - **Template**: `buildTemplate()` ships 11 headers (`student_number, lastname, firstname, middlename, email, phone, year_level, sex, is_enrolled, institute, program`), updated instructions and example row; `Import.vue` required-column chips + guidance updated.
-- **Tests**: `StudentImportTest` fixtures converted to split columns (+ assertions on parts/composed name), new tests for legacy `name`-only rejection and a missing `middlename` column. Full suite **328 passed (1547 assertions)**; `npm run build` clean.
+- **Student-officers are importable (fix)**: the staff-account guard now rejects only **super admins and heads**; students holding officer pivots (`ssc_officer`/`isc_officer`/`sro_officer`) are updated normally. `organization_user` role/position/assigned_at and all payment/password data are never touched, so the officer designation survives the import. New regression test.
+- **Tests**: `StudentImportTest` fixtures converted to split columns (+ assertions on parts/composed name), new tests for legacy `name`-only rejection, a missing `middlename` column, and student-officer updates. Full suite **329 passed (1560 assertions)**; `npm run build` clean.
 - **Deploy (Dec 10) — SHIPPED**: SOMS `f483f05` → `tests` + `linter` success → `deploy-production` success (33s). `2026_12_10_000001_add_name_parts_to_users_table` ran on production (`DONE`); live `Import-DWnSgQ9u.js` contains `lastname`/`firstname`/`middlename`. Verified `luxmap` login + import page, `labsync`, `hulagway` and the PWA all 200. No PWA changes.
 
 ## Previous Session (November 18, 2026) — live progress overlay for student import
@@ -812,7 +813,7 @@ const officerModules = modules.filter(m =>
 
 ## 8. Testing
 - Framework: Pest
-- Test count: **328 tests, 1547 assertions** (Dec 10 — student import name-split tests added; suite green locally on PHP 8.2 and in CI on PHP 8.3)
+- Test count: **329 tests, 1560 assertions** (Dec 10 — student import name-split + student-officer tests added; suite green locally on PHP 8.2 and in CI on PHP 8.3)
 - Test files: `Feature/Api/{Auth,LoginFlow,InstitutionAuth,Event,Attendance,Fee,Payment,Penalty,Notification,Organization,Report,Face,Device}Test`, `Feature/Admin/{AdminUsers,AdminHeads,AdminOfficers,AdminAdvisers,AdminInstitutes,DeviceBinding,Payments,Fees,Events}Test`, `Feature/Auth/{OfficerAuthentication,AdminAuthentication,RoleMiddleware,EmailVerification,PasswordConfirmation}Test`, `Feature/Settings/*`, `Unit/Services/{AccessScopeService,AttendanceService,QrCodeService,WorkspaceService,PermissionRegistry}Test`
 - **Caveat**: `phpunit.xml` runs SQLite `:memory:` while `.env` uses MySQL. The attendances migration (`2026_08_02_135628`) only drops the old columns on MySQL — on SQLite the old columns remain, so test writes using `event_id` pass locally but the column doesn't exist in production MySQL.
 

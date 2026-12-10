@@ -364,6 +364,56 @@ test('import refuses to overwrite a staff account', function () {
     expect($head->fresh()->name)->toBe('Staff Member');
 });
 
+test('import updates a student officer without changing their officer designation', function () {
+    $admin = studentImportAdmin();
+    $ssc = Organization::where('code', 'SSC')->firstOrFail();
+
+    $officer = User::factory()->create([
+        'student_number' => '2026-00012',
+        'name' => 'Old Officer Name',
+        'email' => 'old.officer@example.com',
+        'is_enrolled' => true,
+        'institute_id' => Institute::where('code', 'ICS')->value('id'),
+        'program_id' => Program::where('code', 'BSCS')->value('id'),
+        'year_level' => 2,
+    ]);
+
+    $officer->organizations()->attach($ssc->id, [
+        'role' => UserRole::SSC_OFFICER->value,
+        'position' => 'Secretary',
+        'assigned_at' => now()->subMonth(),
+    ]);
+
+    $assignedAt = $officer->organizations()->where('organization_id', $ssc->id)->first()->pivot->assigned_at;
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00012', 'Reyes', 'Updated', 'Santos', 'updated.officer@example.com', '', 3, 'F', 1, 'ICS', 'BSCS'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['updated'])->toBe(1);
+    expect($result['failed'])->toBe(0);
+
+    $officer->refresh();
+
+    expect($officer->name)->toBe('Updated Santos Reyes');
+    expect($officer->lastname)->toBe('Reyes');
+    expect($officer->firstname)->toBe('Updated');
+    expect($officer->middlename)->toBe('Santos');
+    expect($officer->email)->toBe('updated.officer@example.com');
+    expect($officer->year_level)->toBe(3);
+
+    $pivot = $officer->organizations()->where('organization_id', $ssc->id)->first()?->pivot;
+
+    expect($pivot)->not->toBeNull();
+    expect($pivot->role)->toBe(UserRole::SSC_OFFICER);
+    expect($pivot->position)->toBe('Secretary');
+    expect($pivot->assigned_at->equalTo($assignedAt))->toBeTrue();
+});
+
 test('import rejects a file with missing columns', function () {
     $admin = studentImportAdmin();
 

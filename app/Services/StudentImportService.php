@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\UserRole;
 use App\Models\Institute;
 use App\Models\Program;
 use App\Models\User;
@@ -205,7 +206,7 @@ class StudentImportService
 
             $user = User::withTrashed()->where('student_number', $studentNumber)->first();
 
-            if ($user && ($user->isSuperAdmin() || $user->hasOfficerRole())) {
+            if ($user && ($user->isSuperAdmin() || $user->hasRole(UserRole::headRoles()))) {
                 $errors[] = $this->rowError(
                     $rowNumber,
                     $studentNumber,
