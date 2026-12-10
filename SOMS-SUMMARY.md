@@ -1,6 +1,14 @@
 # SOMS — Laravel Admin Portal
 
-## Latest Session (November 13, 2026) — admin student import replaces institution login; forced first-login password change; shift requests removed
+## Latest Session (November 18, 2026) — live progress overlay for student import
+
+- **Streaming progress**: `StudentImportService::import(string $path, ?callable $onProgress = null)` now reports `(processed, totalRows)` after every non-empty row. The existing `store()` flow is unchanged when no callback is passed.
+- **New `POST /admin/students/import/stream`** (`StudentImportController@stream`, `admin.students.import.stream`, super admin only): same upload validation, responds `application/x-ndjson` with `X-Accel-Buffering: no` and flushed output buffers (skipped under tests). Emits `progress` lines (`processed`, `total`, `percent`), then one `result` line with the same payload as `flash.import_result`, or an `error` line for header/validation failures.
+- **`Import.vue`**: replaced Inertia `form.post` with `fetch` + `ReadableStream` NDJSON parsing (CSRF via new `<meta name="csrf-token">` in `app.blade.php`). A modal overlay blocks the page and shows the file name, animated bar, `X of Y rows` + percentage; success closes into the existing result card, failures stay in the overlay with a Close button. Result falls back to `flash.import_result`.
+- **Tests / build**: new `super admin can stream import progress and result events`; full suite **326 passed (1533 assertions)**; Prettier applied; `npm run build` clean.
+- **Deploy (Nov 18) — SHIPPED**: SOMS `9449031` → `tests` + `linter` success → `deploy-production` success. Verified: commit live on the VPS, `admin/students/import/stream` route registered, built `Import-RZjHS8Cq.js` contains the `ndjson` reader, and `luxmap`/`labsync`/`hulagway`/PWA all 200. (An unauthenticated POST returns 419 CSRF, as expected.) No PWA changes.
+
+## Previous Session (November 13, 2026) — admin student import replaces institution login; forced first-login password change; shift requests removed
 
 > PWA pairing in `PWA-SUMMARY.md` (change-password screen, onboarding/shift removal, `/user` refresh). **Deploy order matters: ship the PWA first.** The new `UserResource` drops `needs_onboarding`; the old live PWA treats a missing flag as `true` and would redirect to an onboarding page whose API was removed. New PWA + old backend is safe.
 
@@ -795,7 +803,7 @@ const officerModules = modules.filter(m =>
 
 ## 8. Testing
 - Framework: Pest
-- Test count: **325 tests, 1524 assertions** (Nov 13 — StudentImportTest + rewrite of LoginFlowTest; newer device-hybrid/trusted-fingerprint cases included; suite green locally on PHP 8.2 and in CI on PHP 8.3)
+- Test count: **326 tests, 1533 assertions** (Nov 18 — streaming import progress test added; suite green locally on PHP 8.2 and in CI on PHP 8.3)
 - Test files: `Feature/Api/{Auth,LoginFlow,InstitutionAuth,Event,Attendance,Fee,Payment,Penalty,Notification,Organization,Report,Face,Device}Test`, `Feature/Admin/{AdminUsers,AdminHeads,AdminOfficers,AdminAdvisers,AdminInstitutes,DeviceBinding,Payments,Fees,Events}Test`, `Feature/Auth/{OfficerAuthentication,AdminAuthentication,RoleMiddleware,EmailVerification,PasswordConfirmation}Test`, `Feature/Settings/*`, `Unit/Services/{AccessScopeService,AttendanceService,QrCodeService,WorkspaceService,PermissionRegistry}Test`
 - **Caveat**: `phpunit.xml` runs SQLite `:memory:` while `.env` uses MySQL. The attendances migration (`2026_08_02_135628`) only drops the old columns on MySQL — on SQLite the old columns remain, so test writes using `event_id` pass locally but the column doesn't exist in production MySQL.
 
