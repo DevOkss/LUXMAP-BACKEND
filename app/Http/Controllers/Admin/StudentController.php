@@ -6,13 +6,11 @@ use App\Enums\OrganizationType;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Institute;
-use App\Models\Organization;
 use App\Models\Program;
 use App\Models\User;
 use App\Services\AcademicTermService;
 use App\Services\AccessScopeService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class StudentController extends Controller
@@ -25,19 +23,41 @@ class StudentController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $target = $this->accessScopeService->headOrganizations($user)->first();
+        $isSuperAdmin = $user->isSuperAdmin();
+        $target = $isSuperAdmin ? null : $this->accessScopeService->headOrganizations($user)->first();
         $search = $request->input('search');
         $status = $request->input('status');
         $sort = $request->input('sort', 'name');
         $direction = $request->input('direction', 'asc');
         $years = array_filter(explode(',', (string) $request->input('years', '')));
         $programId = $request->input('program_id');
+        $instituteId = $request->input('institute_id');
         $perPage = min(max((int) $request->input('per_page', 10), 10), 100);
 
+        $institutes = null;
         $programs = null;
-        $instituteId = null;
 
-        if ($target?->type === OrganizationType::ISC) {
+        if ($isSuperAdmin) {
+            $institutes = Institute::query()
+                ->orderBy('name')
+                ->get(['id', 'code', 'name'])
+                ->map(fn (Institute $institute) => [
+                    'id' => $institute->id,
+                    'code' => $institute->code,
+                    'name' => $institute->name,
+                ])
+                ->values();
+
+            $programs = Program::query()
+                ->orderBy('name')
+                ->get(['id', 'institute_id', 'name'])
+                ->map(fn (Program $program) => [
+                    'id' => $program->id,
+                    'institute_id' => $program->institute_id,
+                    'name' => $program->name,
+                ])
+                ->values();
+        } elseif ($target?->type === OrganizationType::ISC) {
             $institute = Institute::with('programs:id,institute_id,name')->where('code', str_replace('-ISC', '', $target->code))->first();
             if ($institute) {
                 $instituteId = $institute->id;
@@ -45,14 +65,15 @@ class StudentController extends Controller
             }
         }
 
-        // The current academic term (when set) is the authority for who is
-        // enrolled, their institute/program and year level.
-        $term = $this->termService->current();
+        // Super admin gets the complete, unscoped student directory (based on
+        // the users.is_enrolled flag). Heads keep the current-term snapshot
+        // scoping so their list reflects who is enrolled this semester.
+        $term = $isSuperAdmin ? null : $this->termService->current();
 
         $students = User::query()
             ->whereDoesntHave('organizations', fn ($q) => $q->whereIn('role', array_map(
-                fn (UserRole $r) => $r->value,
-                UserRole::headRoles()
+                fn (UserRole $role) => $role->value,
+                [...UserRole::headRoles(), UserRole::SUPER_ADMIN]
             )))
             ->when($term, function ($q) use ($term) {
                 $q->join('student_enrollments', function ($join) use ($term) {
@@ -79,8 +100,11 @@ class StudentController extends Controller
                 return $q;
             })
             ->with([
+                'institute:id,name',
                 'program:id,name',
-                'studentEnrollments' => fn ($q) => $term ? $q->where('academic_term_id', $term->id) : $q->whereRaw('1 = 0'),
+                'studentEnrollments' => fn ($q) => $term
+                    ? $q->where('academic_term_id', $term->id)->with(['institute:id,name', 'program:id,name'])
+                    : $q->whereRaw('1 = 0'),
             ])
             ->orderBy($sort === 'name' ? 'users.name' : 'users.year_level', $direction)
             ->paginate($perPage)
@@ -90,14 +114,25 @@ class StudentController extends Controller
                 'email' => $u->email,
                 'student_number' => $u->student_number,
                 'year_level' => $u->studentEnrollments->first()?->year_level ?? $u->year_level,
-                'program' => $u->program?->name,
+                'institute' => $u->studentEnrollments->first()?->institute?->name ?? $u->institute?->name,
+                'program' => $u->studentEnrollments->first()?->program?->name ?? $u->program?->name,
                 'is_enrolled' => $u->studentEnrollments->first()?->is_enrolled ?? $u->is_enrolled,
             ]);
 
         return Inertia::render('admin/students/Index', [
             'students' => $students,
+            'institutes' => $institutes,
             'programs' => $programs,
-            'filters' => ['search' => $search, 'status' => $status, 'sort' => $sort, 'direction' => $direction, 'years' => $request->input('years'), 'program_id' => $programId],
+            'is_super_admin' => $isSuperAdmin,
+            'filters' => [
+                'search' => $search,
+                'status' => $status,
+                'sort' => $sort,
+                'direction' => $direction,
+                'years' => $request->input('years'),
+                'institute_id' => $instituteId,
+                'program_id' => $programId,
+            ],
         ]);
     }
 }

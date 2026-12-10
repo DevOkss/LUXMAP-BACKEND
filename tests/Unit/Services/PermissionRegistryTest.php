@@ -29,6 +29,7 @@ test('super admin permissions include every capability and module', function () 
     expect($permissions['capabilities'])->toContain('manage_users');
     expect($permissions['capabilities'])->toContain('manage_institutes');
     expect($permissions['modules'])->toContain('users');
+    expect($permissions['modules'])->toContain('students');
     expect($permissions['modules'])->toContain('institutes');
     expect($permissions['modules'])->not->toContain('fees');
     expect($permissions['modules'])->not->toContain('payments');

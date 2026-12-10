@@ -85,7 +85,7 @@ Route::middleware(['auth', 'verified', "role:{$adminRoles}"])->name('admin.')->p
             ->name('advisers.index');
     });
 
-    Route::middleware('role:institute_head,sro_head')->group(function () {
+    Route::middleware('role:super_admin,institute_head,sro_head')->group(function () {
         Route::get('/students', [StudentController::class, 'index'])
             ->name('students.index');
     });

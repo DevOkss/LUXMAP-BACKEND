@@ -1,12 +1,16 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Models\AcademicTerm;
 use App\Models\Organization;
+use App\Models\StudentEnrollment;
 use App\Models\User;
+use Database\Seeders\OrganizationSeeder;
+use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
     $this->seed([
-        \Database\Seeders\OrganizationSeeder::class,
+        OrganizationSeeder::class,
     ]);
 });
 
@@ -68,8 +72,76 @@ test('users page is view-only for super admins (no create or role mutations)', f
         'organization_id' => $ics->id,
     ])->assertStatus(405);
 
-    $this->actingAs(superAdmin())->post("/admin/users/{User::factory()->create()->id}/assign-role", [
+    $this->actingAs(superAdmin())->post('/admin/users/{User::factory()->create()->id}/assign-role', [
         'role' => UserRole::INSTITUTE_HEAD->value,
         'organization_id' => $ics->id,
     ])->assertStatus(404);
+});
+
+test('users index shows enrollment status by semester and academic year', function () {
+    $term = AcademicTerm::factory()->create([
+        'academic_year' => '2026-2027',
+        'semester' => '1st',
+        'is_active' => true,
+    ]);
+    $admin = superAdmin();
+    $student = User::factory()->create([
+        'student_number' => '2026-00099',
+        'is_enrolled' => true,
+    ]);
+    StudentEnrollment::factory()->create([
+        'user_id' => $student->id,
+        'academic_term_id' => $term->id,
+        'is_enrolled' => true,
+    ]);
+
+    $this->actingAs($admin)->get('/admin/users')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/users/Index')
+            ->where('current_term.display', '2026-2027 • 1st Semester')
+            ->where('users.data.0.student_number', '2026-00099')
+            ->where('users.data.0.enrollment.semester', '1st')
+            ->where('users.data.0.enrollment.academic_year', '2026-2027')
+            ->where('users.data.0.enrollment.is_enrolled', true)
+            ->where('users.data.0.enrollment.is_current', true)
+        );
+});
+
+test('user detail shows the full enrollment history across academic terms', function () {
+    $firstTerm = AcademicTerm::factory()->create([
+        'academic_year' => '2025-2026',
+        'semester' => '2nd',
+        'is_active' => false,
+    ]);
+    $secondTerm = AcademicTerm::factory()->create([
+        'academic_year' => '2026-2027',
+        'semester' => '1st',
+        'is_active' => true,
+    ]);
+    $admin = superAdmin();
+    $student = User::factory()->create(['is_enrolled' => true]);
+    StudentEnrollment::factory()->create([
+        'user_id' => $student->id,
+        'academic_term_id' => $firstTerm->id,
+        'is_enrolled' => true,
+    ]);
+    StudentEnrollment::factory()->create([
+        'user_id' => $student->id,
+        'academic_term_id' => $secondTerm->id,
+        'is_enrolled' => false,
+    ]);
+
+    $this->actingAs($admin)->get("/admin/users/{$student->id}")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/users/Show')
+            ->has('user.enrollments', 2)
+            ->where('user.enrollments.0.academic_year', '2026-2027')
+            ->where('user.enrollments.0.semester', '1st')
+            ->where('user.enrollments.0.is_enrolled', false)
+            ->where('user.enrollments.1.academic_year', '2025-2026')
+            ->where('user.enrollments.1.semester', '2nd')
+            ->where('user.enrollments.1.is_enrolled', true)
+        );
 });
