@@ -111,9 +111,9 @@ test('super admin can download the import template', function () {
     $students = $spreadsheet->getSheetByName('Students');
 
     expect($students)->not->toBeNull();
-    expect($students->rangeToArray('A1:K1')[0])->toBe([
+    expect($students->rangeToArray('A1:J1')[0])->toBe([
         'student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone',
-        'year_level', 'sex', 'is_enrolled', 'institute', 'program',
+        'year_level', 'sex', 'institute', 'program',
     ]);
     expect($spreadsheet->getSheetByName('Instructions'))->not->toBeNull();
 
@@ -454,4 +454,149 @@ test('import allows a file without a middlename column', function () {
     expect($user->lastname)->toBe('Ramos');
     expect($user->firstname)->toBe('Jose');
     expect($user->middlename)->toBeNull();
+});
+
+test('students absent from the semester import are deactivated', function () {
+    $admin = studentImportAdmin();
+    $term = AcademicTerm::active()->firstOrFail();
+    $ics = Institute::where('code', 'ICS')->firstOrFail();
+    $bscs = Program::where('code', 'BSCS')->firstOrFail();
+
+    $returning = User::factory()->create([
+        'student_number' => '2026-00101',
+        'is_enrolled' => true,
+        'institute_id' => $ics->id,
+        'program_id' => $bscs->id,
+        'year_level' => 2,
+    ]);
+
+    $dropped = User::factory()->create([
+        'student_number' => '2026-00102',
+        'is_enrolled' => true,
+        'institute_id' => $ics->id,
+        'program_id' => $bscs->id,
+        'year_level' => 3,
+    ]);
+
+    StudentEnrollment::create([
+        'user_id' => $dropped->id,
+        'academic_term_id' => $term->id,
+        'institute_id' => $ics->id,
+        'program_id' => $bscs->id,
+        'year_level' => 3,
+        'is_enrolled' => true,
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00101', 'Dela Cruz', 'Juan', '', 'juan.returning@example.com', '', 2, 'M', 1, 'ICS', 'BSCS'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['updated'])->toBe(1);
+    expect($result['deactivated'])->toBe(1);
+    expect($returning->fresh()->is_enrolled)->toBeTrue();
+    expect($dropped->fresh()->is_enrolled)->toBeFalse();
+
+    $snapshot = $dropped->fresh()->enrollmentForTerm($term);
+    expect($snapshot)->not->toBeNull();
+    expect($snapshot->is_enrolled)->toBeFalse();
+});
+
+test('a returning student who was not enrolled becomes enrolled on import', function () {
+    $admin = studentImportAdmin();
+
+    $user = User::factory()->create([
+        'student_number' => '2026-00103',
+        'is_enrolled' => false,
+        'institute_id' => Institute::where('code', 'ICS')->value('id'),
+        'program_id' => Program::where('code', 'BSCS')->value('id'),
+        'year_level' => 1,
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00103', 'Santos', 'Maria', '', 'maria.returning@example.com', '', 2, 'F', 0, 'ICS', 'BSCS'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['updated'])->toBe(1);
+    expect($result['deactivated'])->toBe(0);
+
+    $user->refresh();
+
+    expect($user->is_enrolled)->toBeTrue();
+
+    $snapshot = $user->enrollmentForTerm(AcademicTerm::active()->firstOrFail());
+    expect($snapshot)->not->toBeNull();
+    expect($snapshot->is_enrolled)->toBeTrue();
+});
+
+test('staff accounts are never deactivated by the semester import', function () {
+    $admin = studentImportAdmin();
+    $ssc = Organization::where('code', 'SSC')->firstOrFail();
+
+    $head = User::factory()->create([
+        'student_number' => '2026-00104',
+        'is_enrolled' => true,
+    ]);
+    $head->organizations()->attach($ssc->id, [
+        'role' => UserRole::SSC_HEAD->value,
+        'position' => 'Head',
+        'assigned_at' => now(),
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00105', 'Cruz', 'Paolo', '', 'paolo@example.com', '', 1, 'M', 1, 'ICS', 'BSCS'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['deactivated'])->toBe(0);
+    expect($head->fresh()->is_enrolled)->toBeTrue();
+});
+
+test('an empty import file does not deactivate existing students', function () {
+    $admin = studentImportAdmin();
+
+    $student = User::factory()->create([
+        'student_number' => '2026-00106',
+        'is_enrolled' => true,
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['deactivated'])->toBe(0);
+    expect($student->fresh()->is_enrolled)->toBeTrue();
+});
+
+test('a student with a failed row is not deactivated', function () {
+    $admin = studentImportAdmin();
+
+    $student = User::factory()->create([
+        'student_number' => '2026-00107',
+        'is_enrolled' => true,
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00107', 'Broken', 'Row', '', 'broken@example.com', '', 1, 'M', 1, 'ICS', 'NOT-A-PROGRAM'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['failed'])->toBe(1);
+    expect($result['deactivated'])->toBe(0);
+    expect($student->fresh()->is_enrolled)->toBeTrue();
 });

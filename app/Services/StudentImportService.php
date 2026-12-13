@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Enums\UserRole;
+use App\Models\AcademicTerm;
 use App\Models\Institute;
 use App\Models\Program;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -30,7 +32,6 @@ class StudentImportService
         'phone' => ['phone', 'phone number', 'contact', 'contact number', 'mobile', 'mobile number'],
         'year_level' => ['year level', 'year'],
         'sex' => ['sex', 'gender'],
-        'is_enrolled' => ['is enrolled', 'enrolled'],
         'institute' => ['institute', 'institute code', 'institute name', 'college'],
         'program' => ['program', 'program code', 'program name', 'course'],
     ];
@@ -52,9 +53,10 @@ class StudentImportService
      *
      * Existing accounts are matched by student number and updated without
      * touching their password. New accounts receive the temporary password and
-     * must change it on first login.
+     * must change it on first login. Every student in the file becomes
+     * enrolled; students absent from the file are deactivated.
      *
-     * @return array{created: int, updated: int, failed: int, rows: int, errors: array, term: ?string}
+     * @return array{created: int, updated: int, deactivated: int, failed: int, rows: int, errors: array, term: ?string}
      */
     public function import(string $path, ?callable $onProgress = null): array
     {
@@ -163,14 +165,6 @@ class StudentImportService
                 continue;
             }
 
-            $isEnrolled = $this->parseBoolean($values['is_enrolled']);
-
-            if ($isEnrolled === null) {
-                $errors[] = $this->rowError($rowNumber, $studentNumber, 'Is enrolled must be 1/0 or Yes/No.');
-
-                continue;
-            }
-
             $yearLevel = $this->parseYearLevel($values['year_level']);
 
             if ($yearLevel === false) {
@@ -238,7 +232,6 @@ class StudentImportService
                     $values,
                     $email,
                     $sex,
-                    $isEnrolled,
                     $yearLevel,
                     $institute,
                     $program,
@@ -255,7 +248,9 @@ class StudentImportService
                         'phone' => $values['phone'] !== '' ? $values['phone'] : null,
                         'year_level' => $yearLevel,
                         'sex' => $sex,
-                        'is_enrolled' => $isEnrolled,
+                        // Every student in the semester file is enrolled — no
+                        // matter what the previous status (or file value) was.
+                        'is_enrolled' => true,
                         'institute_id' => $institute->id,
                         'program_id' => $program->id,
                     ];
@@ -279,7 +274,7 @@ class StudentImportService
 
                     if ($term) {
                         $this->academicTermService->syncEnrollment($user, $term, [
-                            'is_enrolled' => $isEnrolled,
+                            'is_enrolled' => true,
                             'year_level' => $yearLevel,
                             'institute_id' => $institute->id,
                             'program_id' => $program->id,
@@ -296,14 +291,69 @@ class StudentImportService
             }
         }
 
+        // Semester sync: the uploaded file is the authoritative list of
+        // enrolled students. Any student account that is not present in the
+        // file is no longer enrolled, so deactivate it automatically.
+        $deactivated = $this->deactivateAbsentStudents($seenStudentNumbers, $term);
+
         return [
             'created' => $created,
             'updated' => $updated,
+            'deactivated' => $deactivated,
             'failed' => count($errors),
             'rows' => $processed,
             'errors' => array_slice($errors, 0, 50),
             'term' => $term?->displayName(),
         ];
+    }
+
+    /**
+     * Mark every student account whose student number is absent from the
+     * imported file as not enrolled. Staff accounts (heads / super admin) are
+     * never deactivated, and an empty file never deactivates anyone.
+     *
+     * @param  array<string, bool>  $seenStudentNumbers
+     */
+    private function deactivateAbsentStudents(array $seenStudentNumbers, ?AcademicTerm $term): int
+    {
+        if ($seenStudentNumbers === []) {
+            return 0;
+        }
+
+        $staffRoles = array_map(
+            fn (UserRole $role) => $role->value,
+            array_merge(UserRole::headRoles(), [UserRole::SUPER_ADMIN])
+        );
+
+        $absent = User::query()
+            ->whereNotNull('student_number')
+            ->whereNotIn('student_number', array_keys($seenStudentNumbers))
+            ->where('is_enrolled', true)
+            ->whereDoesntHave('organizations', fn (Builder $query) => $query->whereIn('organization_user.role', $staffRoles))
+            ->get();
+
+        if ($absent->isEmpty()) {
+            return 0;
+        }
+
+        DB::transaction(function () use ($absent, $term) {
+            User::whereIn('id', $absent->pluck('id'))->update(['is_enrolled' => false]);
+
+            if (! $term) {
+                return;
+            }
+
+            foreach ($absent as $student) {
+                $this->academicTermService->syncEnrollment($student, $term, [
+                    'is_enrolled' => false,
+                    'year_level' => $student->year_level,
+                    'institute_id' => $student->institute_id,
+                    'program_id' => $student->program_id,
+                ]);
+            }
+        });
+
+        return $absent->count();
     }
 
     public function buildTemplate(): Spreadsheet
@@ -314,12 +364,12 @@ class StudentImportService
 
         $headers = [
             'student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone',
-            'year_level', 'sex', 'is_enrolled', 'institute', 'program',
+            'year_level', 'sex', 'institute', 'program',
         ];
 
         $sheet->fromArray($headers, null, 'A1');
 
-        $sheet->getStyle('A1:K1')->applyFromArray([
+        $sheet->getStyle('A1:J1')->applyFromArray([
             'font' => ['bold' => true],
             'fill' => [
                 'fillType' => Fill::FILL_SOLID,
@@ -327,7 +377,7 @@ class StudentImportService
             ],
         ]);
 
-        foreach (range('A', 'K') as $column) {
+        foreach (range('A', 'J') as $column) {
             $sheet->getColumnDimension($column)->setAutoSize(true);
         }
 
@@ -344,18 +394,19 @@ class StudentImportService
             ['6. Existing accounts are matched by student number; passwords are never changed.'],
             ['7. New accounts receive the temporary password "student" and must change it on first login.'],
             ['8. Year level accepts 1-6 or 1st-6th. Sex accepts M/F or Male/Female.'],
-            ['9. Is enrolled accepts 1/0, Yes/No, or True/False.'],
+            ['9. Every student in this file is marked enrolled. Students in the database who are NOT in this file are automatically marked not enrolled.'],
+            ['10. Upload the complete list of enrolled students for the semester. Staff accounts are never deactivated.'],
             [],
             ['Example row (do not include this row in the Students sheet)'],
             $headers,
-            ['2026-00001', 'Dela Cruz', 'Juan', 'Santos', 'juan@example.com', '09171234567', 1, 'M', 1, 'ICS', 'BSCS'],
+            ['2026-00001', 'Dela Cruz', 'Juan', 'Santos', 'juan@example.com', '09171234567', 1, 'M', 'ICS', 'BSCS'],
         ], null, 'A1');
 
         $instructions->getStyle('A1')->getFont()->setBold(true)->setSize(14);
-        $instructions->getStyle('A13:K14')->getFont()->setBold(true);
+        $instructions->getStyle('A13:J14')->getFont()->setBold(true);
         $instructions->getColumnDimension('A')->setWidth(80);
 
-        foreach (range('B', 'K') as $column) {
+        foreach (range('B', 'J') as $column) {
             $instructions->getColumnDimension($column)->setWidth(18);
         }
 
@@ -433,15 +484,6 @@ class StudentImportService
             ->filter(fn (Program $program) => $program->institute_id === $institute->id)
             ->first(fn (Program $program) => $this->normalize($program->code) === $key
                 || $this->normalize($program->name) === $key);
-    }
-
-    private function parseBoolean(string $value): ?bool
-    {
-        return match (strtolower($value)) {
-            '1', 'true', 'yes', 'y', 'enrolled', 'active' => true,
-            '0', 'false', 'no', 'n', 'not enrolled', 'unenrolled', 'inactive' => false,
-            default => null,
-        };
     }
 
     private function parseSex(string $value): string|false|null

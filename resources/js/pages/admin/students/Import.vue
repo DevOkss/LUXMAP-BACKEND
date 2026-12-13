@@ -18,6 +18,7 @@ interface ImportError {
 interface ImportResult {
     created: number;
     updated: number;
+    deactivated: number;
     failed: number;
     rows: number;
     errors: ImportError[];
@@ -59,19 +60,7 @@ const progress = ref(0);
 const processedRows = ref(0);
 const totalRows = ref(0);
 
-const columns = [
-    'student_number',
-    'lastname',
-    'firstname',
-    'middlename',
-    'email',
-    'phone',
-    'year_level',
-    'sex',
-    'is_enrolled',
-    'institute',
-    'program',
-];
+const columns = ['student_number', 'lastname', 'firstname', 'middlename', 'email', 'phone', 'year_level', 'sex', 'institute', 'program'];
 
 function onFileChange(event: Event) {
     const input = event.target as HTMLInputElement;
@@ -177,7 +166,10 @@ async function submit() {
 
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex flex-1 flex-col gap-6">
-            <PageHeader title="Import Students" subtitle="Create or update student accounts from an Excel file." />
+            <PageHeader
+                title="Import Students"
+                subtitle="Upload the semester's enrolled students. Accounts present in the file become enrolled; accounts not listed are deactivated."
+            />
 
             <div class="grid gap-6 lg:grid-cols-5">
                 <Card class="lg:col-span-3">
@@ -250,7 +242,11 @@ async function submit() {
                                 and must change it on first login.
                             </li>
                             <li>Year level can be 1–6 or 1st–6th. Sex accepts M/F or Male/Female.</li>
-                            <li>Is enrolled accepts 1/0, Yes/No, or True/False.</li>
+                            <li>
+                                <strong>Every student in the file is marked enrolled.</strong> Upload the complete list of enrolled students for the
+                                semester — students in the database who are <strong>not in the file are automatically deactivated</strong>.
+                            </li>
+                            <li>Heads and super admin accounts are never deactivated by the import.</li>
                             <li>The template's Students sheet has headers only; see the Instructions sheet for an example row.</li>
                         </ul>
                     </CardContent>
@@ -262,7 +258,7 @@ async function submit() {
                     <CardTitle>Import result</CardTitle>
                 </CardHeader>
                 <CardContent class="space-y-4 p-5">
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
                         <div class="rounded-xl bg-emerald-50 p-4">
                             <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Created</p>
                             <p class="mt-1 text-2xl font-bold text-emerald-900">{{ result.created }}</p>
@@ -270,6 +266,10 @@ async function submit() {
                         <div class="rounded-xl bg-blue-50 p-4">
                             <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Updated</p>
                             <p class="mt-1 text-2xl font-bold text-blue-900">{{ result.updated }}</p>
+                        </div>
+                        <div class="rounded-xl bg-amber-50 p-4">
+                            <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Deactivated</p>
+                            <p class="mt-1 text-2xl font-bold text-amber-900">{{ result.deactivated }}</p>
                         </div>
                         <div class="rounded-xl bg-red-50 p-4">
                             <p class="text-xs font-semibold uppercase tracking-wide text-red-700">Failed</p>

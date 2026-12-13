@@ -1,6 +1,14 @@
 # SOMS — Laravel Admin Portal
 
-## Latest Session (December 10, 2026) — student import splits name into lastname / firstname / middlename
+## Latest Session (December 13, 2026) — semester student import now syncs enrollment (absent students deactivated)
+
+- **Import is now a semester sync**: the uploaded file is the authoritative list of enrolled students. Every valid student in the file is marked **enrolled** (`users.is_enrolled = true`) regardless of their previous status — and regardless of an `is_enrolled` column value if a legacy file still has one (the column is no longer required and is ignored).
+- **Absent students are deactivated**: after the rows are processed, any non-staff student account whose student number is **not** in the file gets `is_enrolled = false` and a `student_enrollments` snapshot (`is_enrolled = false`) for the active term when one exists. **Heads and super admins are never deactivated**, soft-deleted accounts are untouched, and an **empty file never deactivates anyone** (guard against wiping the roster by mistake). Rows that fail validation still count as "present" so a bad cell can't deactivate an otherwise-listed student.
+- **Template changes**: `is_enrolled` was removed from the Students sheet headers (now 10 columns: `student_number, lastname, firstname, middlename, email, phone, year_level, sex, institute, program`); instructions document the semester sync semantics.
+- **UI / result**: `Import.vue` adds a **Deactivated** result card (created / updated / deactivated / failed / rows) and updated guidance; `StudentImportController@store` flash message includes the deactivated count. Streaming endpoint (`/admin/students/import/stream`) returns the same extended result payload automatically.
+- **Tests**: `StudentImportTest` now 19 tests — added absent-student deactivation (with term snapshot), returning-student re-enrollment (file `is_enrolled = 0` ignored), staff exclusion, empty-file guard, and failed-row keep-alive. Full suite **340 passed (1734 assertions)**; Pint + `npm run build` clean.
+
+## Previous Session (December 10, 2026) — student import splits name into lastname / firstname / middlename
 
 - **New user columns**: migration `2026_12_10_000001_add_name_parts_to_users_table` adds nullable `lastname`, `firstname`, `middlename` to `users` (after `name`); `User::$fillable` updated. Existing accounts keep their full `name` and have null parts until re-imported.
 - **Import format (breaking)**: the admin Student Import now requires **`lastname`** and **`firstname`** columns; **`middlename`** is optional (column may be omitted entirely or left blank). A legacy single `name` column is rejected with the normal missing-column error. Header aliases: `surname`/`family name`, `given name`, `middle name`/`middle initial`/`mi`.
