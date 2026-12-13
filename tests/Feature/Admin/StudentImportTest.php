@@ -505,6 +505,79 @@ test('students absent from the semester import are deactivated', function () {
     expect($snapshot->is_enrolled)->toBeFalse();
 });
 
+test('officer assignments are revoked for students missing from the semester import', function () {
+    $admin = studentImportAdmin();
+    $term = AcademicTerm::active()->firstOrFail();
+    $ics = Institute::where('code', 'ICS')->firstOrFail();
+    $bscs = Program::where('code', 'BSCS')->firstOrFail();
+    $ssc = Organization::where('code', 'SSC')->firstOrFail();
+    $iscOrg = Organization::where('code', 'ICS-ISC')->firstOrFail();
+
+    $pastTerm = AcademicTerm::create([
+        'academic_year' => '2025-2026',
+        'semester' => '2nd',
+        'start_date' => '2026-01-05',
+        'end_date' => '2026-05-30',
+        'is_active' => false,
+    ]);
+
+    $officer = User::factory()->create([
+        'student_number' => '2026-00108',
+        'is_enrolled' => true,
+        'institute_id' => $ics->id,
+        'program_id' => $bscs->id,
+        'year_level' => 3,
+    ]);
+
+    // Current-semester officer post.
+    $officer->organizations()->attach($ssc->id, [
+        'role' => UserRole::SSC_OFFICER->value,
+        'position' => 'Secretary',
+        'assigned_at' => now(),
+        'academic_term_id' => $term->id,
+    ]);
+
+    // Legacy post without a term tag.
+    $officer->organizations()->attach($iscOrg->id, [
+        'role' => UserRole::ISC_OFFICER->value,
+        'position' => 'Representative',
+        'assigned_at' => now()->subMonth(),
+    ]);
+
+    // Historical post that must survive the import.
+    $officer->organizations()->attach($iscOrg->id, [
+        'role' => UserRole::ISC_OFFICER->value,
+        'position' => 'Representative',
+        'assigned_at' => now()->subYear(),
+        'academic_term_id' => $pastTerm->id,
+    ]);
+
+    User::factory()->create([
+        'student_number' => '2026-00109',
+        'is_enrolled' => true,
+        'institute_id' => $ics->id,
+        'program_id' => $bscs->id,
+    ]);
+
+    $this->actingAs($admin)->post('/admin/students/import', [
+        'file' => studentImportFile([
+            ['2026-00109', 'Lim', 'Ana', '', 'ana.lim@example.com', '', 1, 'F', 1, 'ICS', 'BSCS'],
+        ]),
+    ])->assertRedirect();
+
+    $result = session('import_result');
+
+    expect($result['deactivated'])->toBe(1);
+    expect($result['officers_revoked'])->toBe(2);
+
+    $officer->refresh();
+
+    expect($officer->is_enrolled)->toBeFalse();
+    expect($officer->organizations()->wherePivot('academic_term_id', $term->id)->exists())->toBeFalse();
+    expect($officer->organizations()->wherePivotNull('academic_term_id')->exists())->toBeFalse();
+    expect($officer->organizations()->wherePivot('academic_term_id', $pastTerm->id)->exists())->toBeTrue();
+});
+
 test('a returning student who was not enrolled becomes enrolled on import', function () {
     $admin = studentImportAdmin();
 

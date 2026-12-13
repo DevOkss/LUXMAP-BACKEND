@@ -54,9 +54,10 @@ class StudentImportService
      * Existing accounts are matched by student number and updated without
      * touching their password. New accounts receive the temporary password and
      * must change it on first login. Every student in the file becomes
-     * enrolled; students absent from the file are deactivated.
+     * enrolled; students absent from the file are deactivated and lose any
+     * student-officer assignment for the active term.
      *
-     * @return array{created: int, updated: int, deactivated: int, failed: int, rows: int, errors: array, term: ?string}
+     * @return array{created: int, updated: int, deactivated: int, officers_revoked: int, failed: int, rows: int, errors: array, term: ?string}
      */
     public function import(string $path, ?callable $onProgress = null): array
     {
@@ -294,12 +295,13 @@ class StudentImportService
         // Semester sync: the uploaded file is the authoritative list of
         // enrolled students. Any student account that is not present in the
         // file is no longer enrolled, so deactivate it automatically.
-        $deactivated = $this->deactivateAbsentStudents($seenStudentNumbers, $term);
+        $deactivation = $this->deactivateAbsentStudents($seenStudentNumbers, $term);
 
         return [
             'created' => $created,
             'updated' => $updated,
-            'deactivated' => $deactivated,
+            'deactivated' => $deactivation['students'],
+            'officers_revoked' => $deactivation['officers'],
             'failed' => count($errors),
             'rows' => $processed,
             'errors' => array_slice($errors, 0, 50),
@@ -309,15 +311,20 @@ class StudentImportService
 
     /**
      * Mark every student account whose student number is absent from the
-     * imported file as not enrolled. Staff accounts (heads / super admin) are
-     * never deactivated, and an empty file never deactivates anyone.
+     * imported file as not enrolled. Students who hold a student-officer post
+     * also lose their assignment for the active term (and legacy untagged
+     * assignments), since they are no longer students this semester. Past-term
+     * assignments are kept as historical records. Staff accounts (heads /
+     * super admin) are never deactivated, and an empty file never deactivates
+     * anyone.
      *
      * @param  array<string, bool>  $seenStudentNumbers
+     * @return array{students: int, officers: int}
      */
-    private function deactivateAbsentStudents(array $seenStudentNumbers, ?AcademicTerm $term): int
+    private function deactivateAbsentStudents(array $seenStudentNumbers, ?AcademicTerm $term): array
     {
         if ($seenStudentNumbers === []) {
-            return 0;
+            return ['students' => 0, 'officers' => 0];
         }
 
         $staffRoles = array_map(
@@ -333,11 +340,30 @@ class StudentImportService
             ->get();
 
         if ($absent->isEmpty()) {
-            return 0;
+            return ['students' => 0, 'officers' => 0];
         }
 
-        DB::transaction(function () use ($absent, $term) {
-            User::whereIn('id', $absent->pluck('id'))->update(['is_enrolled' => false]);
+        $revokedOfficers = 0;
+
+        DB::transaction(function () use ($absent, $term, &$revokedOfficers) {
+            $userIds = $absent->pluck('id');
+
+            User::whereIn('id', $userIds)->update(['is_enrolled' => false]);
+
+            $revokedOfficers = DB::table('organization_user')
+                ->whereIn('user_id', $userIds)
+                ->whereIn('role', array_map(
+                    fn (UserRole $role) => $role->value,
+                    UserRole::staffRoles()
+                ))
+                ->where(function ($query) use ($term) {
+                    $query->whereNull('academic_term_id');
+
+                    if ($term) {
+                        $query->orWhere('academic_term_id', $term->id);
+                    }
+                })
+                ->delete();
 
             if (! $term) {
                 return;
@@ -353,7 +379,7 @@ class StudentImportService
             }
         });
 
-        return $absent->count();
+        return ['students' => $absent->count(), 'officers' => $revokedOfficers];
     }
 
     public function buildTemplate(): Spreadsheet
@@ -394,8 +420,8 @@ class StudentImportService
             ['6. Existing accounts are matched by student number; passwords are never changed.'],
             ['7. New accounts receive the temporary password "student" and must change it on first login.'],
             ['8. Year level accepts 1-6 or 1st-6th. Sex accepts M/F or Male/Female.'],
-            ['9. Every student in this file is marked enrolled. Students in the database who are NOT in this file are automatically marked not enrolled.'],
-            ['10. Upload the complete list of enrolled students for the semester. Staff accounts are never deactivated.'],
+            ['9. Every student in this file is marked enrolled. Students in the database who are NOT in this file are automatically marked not enrolled, and any student-officer assignment they hold for this semester is revoked.'],
+            ['10. Upload the complete list of enrolled students for the semester. Staff (head) accounts are never deactivated.'],
             [],
             ['Example row (do not include this row in the Students sheet)'],
             $headers,

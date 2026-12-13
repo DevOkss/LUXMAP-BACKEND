@@ -38,7 +38,7 @@ class StudentImportController extends Controller
 
         $result = $this->importService->import($request->file('file')->getRealPath());
 
-        $message = "Import finished: {$result['created']} created, {$result['updated']} updated, {$result['deactivated']} deactivated, {$result['failed']} failed.";
+        $message = "Import finished: {$result['created']} created, {$result['updated']} updated, {$result['deactivated']} deactivated, {$result['officers_revoked']} officer assignments revoked, {$result['failed']} failed.";
         $flashKey = $result['failed'] > 0 ? 'error' : 'success';
 
         return redirect()

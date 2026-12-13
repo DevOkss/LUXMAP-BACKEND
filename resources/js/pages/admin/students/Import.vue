@@ -19,10 +19,10 @@ interface ImportResult {
     created: number;
     updated: number;
     deactivated: number;
+    officers_revoked: number;
     failed: number;
     rows: number;
     errors: ImportError[];
-    term: string | null;
 }
 
 type ImportStreamEvent =
@@ -246,6 +246,7 @@ async function submit() {
                                 <strong>Every student in the file is marked enrolled.</strong> Upload the complete list of enrolled students for the
                                 semester — students in the database who are <strong>not in the file are automatically deactivated</strong>.
                             </li>
+                            <li>Students missing from the file also lose any student-officer assignment they hold for this semester.</li>
                             <li>Heads and super admin accounts are never deactivated by the import.</li>
                             <li>The template's Students sheet has headers only; see the Instructions sheet for an example row.</li>
                         </ul>
